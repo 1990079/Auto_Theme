@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="460" viewBox="0 0 1280 460" role="img" aria-labelledby="heroTitle heroDesc">
+  <title id="heroTitle">Auto Theme Scheduler — 跟着日出日落切换 Windows 深浅色</title>
+  <desc id="heroDesc">左侧是深色夜空，右侧是阳光下的浅色山丘，中间一颗太阳正在升起，示意按日出日落自动切换主题。</desc>
+  <defs>
+    <clipPath id="heroClip">
+      <rect width="1280" height="460" rx="28"/>
+    </clipPath>
+    <linearGradient id="nightSky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#070D1A"/>
+      <stop offset="0.55" stop-color="#0C1830"/>
+      <stop offset="1" stop-color="#172B50"/>
+    </linearGradient>
+    <linearGradient id="daySky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8CC6EC"/>
+      <stop offset="0.52" stop-color="#C2E4F8"/>
+      <stop offset="1" stop-color="#FFE9BC"/>
+    </linearGradient>
+    <linearGradient id="warmText" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFE7B8"/>
+      <stop offset="1" stop-color="#FFBF63"/>
+    </linearGradient>
+    <radialGradient id="sunGlow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFE4A5" stop-opacity="0.9"/>
+      <stop offset="0.45" stop-color="#FFC66F" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#FFC66F" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sunCore" cx="0.42" cy="0.38" r="0.68">
+      <stop offset="0" stop-color="#FFF9E6"/>
+      <stop offset="0.55" stop-color="#FFD57F"/>
+      <stop offset="1" stop-color="#F5A43A"/>
+    </radialGradient>
+    <mask id="moonMask">
+      <rect x="620" y="52" width="86" height="86" fill="#FFFFFF"/>
+      <circle cx="677" cy="86" r="22" fill="#000000"/>
+    </mask>
+  </defs>
+
+  <g clip-path="url(#heroClip)" font-family="Segoe UI, Microsoft YaHei, Noto Sans SC, Arial, sans-serif">
+    <rect width="1280" height="460" fill="url(#nightSky)"/>
+
+    <!-- 白昼一侧：用一条柔和的曲线把白天带入画面右侧 -->
+    <path d="M 780 0 H 1280 V 460 H 640 C 710 390 752 250 780 0 Z" fill="url(#daySky)"/>
+
+    <!-- 夜空里的星与月牙 -->
+    <g fill="#FFFFFF">
+      <circle cx="486" cy="54" r="1.8" opacity="0.55"/>
+      <circle cx="540" cy="86" r="1.3" opacity="0.45"/>
+      <circle cx="610" cy="42" r="1.8" opacity="0.6"/>
+      <circle cx="724" cy="62" r="1.6" opacity="0.55"/>
+      <circle cx="752" cy="112" r="1.2" opacity="0.45"/>
+      <circle cx="516" cy="126" r="1.1" opacity="0.4"/>
+      <circle cx="704" cy="146" r="1.5" opacity="0.45"/>
+      <circle cx="448" cy="92" r="1.2" opacity="0.35"/>
+      <circle cx="568" cy="150" r="1.1" opacity="0.35"/>
+    </g>
+    <circle cx="661" cy="95" r="25" fill="#F8EAC9" opacity="0.92" mask="url(#moonMask)"/>
+
+    <!-- 太阳与光晕 -->
+    <circle cx="960" cy="284" r="168" fill="url(#sunGlow)"/>
+    <circle cx="960" cy="284" r="70" fill="url(#sunCore)"/>
+
+    <!-- 薄云 -->
+    <g fill="#FFFFFF" opacity="0.46">
+      <ellipse cx="1100" cy="118" rx="72" ry="16"/>
+      <ellipse cx="1128" cy="102" rx="40" ry="16"/>
+      <ellipse cx="1168" cy="120" rx="44" ry="12"/>
+      <ellipse cx="1186" cy="212" rx="50" ry="11" opacity="0.7"/>
+      <ellipse cx="1210" cy="200" rx="28" ry="11" opacity="0.7"/>
+    </g>
+
+    <!-- 白昼山丘 -->
+    <path d="M 660 460 C 730 425 790 386 860 380 C 930 374 970 394 1030 382 C 1110 366 1150 346 1210 338 C 1240 334 1262 338 1280 332 V 460 Z" fill="#B8DDD0" opacity="0.82"/>
+    <path d="M 730 460 C 800 430 870 404 950 410 C 1015 415 1060 394 1120 382 C 1175 372 1235 378 1280 364 V 460 Z" fill="#6CA6A8" opacity="0.88"/>
+
+    <!-- 夜色山丘 -->
+    <path d="M 0 386 C 110 350 230 365 330 390 C 440 418 550 412 650 382 C 705 366 750 370 780 391 C 800 405 810 433 820 460 H 0 Z" fill="#0C1B35"/>
+    <path d="M 0 430 C 130 406 250 428 380 437 C 485 444 560 420 640 424 C 690 427 714 440 738 460 H 0 Z" fill="#081224"/>
+    <g fill="#FFD18C">
+      <circle cx="150" cy="432" r="2.2" opacity="0.7"/>
+      <circle cx="188" cy="439" r="1.5" opacity="0.5"/>
+      <circle cx="288" cy="442" r="1.8" opacity="0.55"/>
+      <circle cx="432" cy="443" r="2" opacity="0.6"/>
+      <circle cx="588" cy="438" r="1.5" opacity="0.45"/>
+    </g>
+
+    <!-- 右上角模式标签 -->
+    <rect x="1052" y="38" width="164" height="34" rx="17" fill="#FFFFFF" opacity="0.55"/>
+    <text x="1134" y="60" text-anchor="middle" font-size="12.5" font-weight="700" letter-spacing="1.2" fill="#0E4A5C">LIGHT ↔ DARK</text>
+
+    <!-- 左侧主文案 -->
+    <rect x="64" y="50" width="252" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.15"/>
+    <text x="84" y="72" font-size="13" font-weight="600" letter-spacing="1.4" fill="#A9C2E8">WINDOWS THEME SCHEDULER</text>
+
+    <text x="58" y="166" font-size="72" font-weight="800" letter-spacing="-1" fill="#F8FAFC">Auto Theme</text>
+    <text x="58" y="238" font-size="72" font-weight="800" letter-spacing="-1" fill="url(#warmText)">Scheduler</text>
+
+    <text x="64" y="292" font-size="23.5" font-weight="500" fill="#E6EFFC">跟着日出日落，自动切换 Windows 深浅色</text>
+    <text x="64" y="328" font-size="16" fill="#9FB6D9">本地太阳计算 · 自动 / 手动定位 · 只在启动或修改位置时刷新</text>
+
+    <!-- 特性小标签 -->
+    <g font-size="15" font-weight="600" fill="#D7E5F8" text-anchor="middle">
+      <rect x="64" y="361" width="104" height="38" rx="19" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.15"/>
+      <text x="116" y="386">本地计算</text>
+      <rect x="180" y="361" width="166" height="38" rx="19" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.15"/>
+      <text x="263" y="386">自动 / 手动定位</text>
+      <rect x="358" y="361" width="104" height="38" rx="19" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.15"/>
+      <text x="410" y="386">开机自启</text>
+      <rect x="474" y="361" width="122" height="38" rx="19" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.15"/>
+      <text x="535" y="386">零第三方依赖</text>
+    </g>
+  </g>
+</svg>
