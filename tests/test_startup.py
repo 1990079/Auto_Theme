@@ -1,8 +1,11 @@
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from unittest import mock
 
 if sys.platform == "win32":
     import winreg
@@ -13,6 +16,7 @@ if sys.platform == "win32":
         pythonw_executable,
         read_startup_command,
         remove_startup_command,
+        spawn_daemon,
         write_startup_command,
         write_startup_launcher,
     )
@@ -55,6 +59,42 @@ class StartupCommandTests(unittest.TestCase):
 
         self.assertTrue(executable.is_absolute())
         self.assertTrue(executable.exists())
+
+    def test_frozen_build_uses_its_own_executable_for_autostart(self):
+        frozen_exe = r"C:\Program Files\Auto Theme\AutoThemeScheduler.exe"
+        config = r"C:\My Data\config.json"
+        with (
+            mock.patch.object(sys, "frozen", True, create=True),
+            mock.patch.object(sys, "executable", frozen_exe),
+        ):
+            parts = daemon_command("ignored-pythonw", "ignored-launcher", config)
+            command = build_startup_command(
+                pythonw_executable(),
+                Path(r"C:\My Data\auto_theme_startup.py"),
+                config,
+            )
+
+        self.assertEqual(parts, [frozen_exe, "--cli", "--config", config, "run"])
+        self.assertEqual(command, subprocess.list2cmdline(parts))
+
+    def test_frozen_daemon_gets_an_independent_pyinstaller_environment(self):
+        with (
+            mock.patch.object(sys, "frozen", True, create=True),
+            mock.patch.dict("os.environ", {"PYINSTALLER_RESET_ENVIRONMENT": "0"}, clear=False),
+            mock.patch("auto_theme_scheduler.startup.subprocess.Popen") as popen,
+        ):
+            env = os.environ.copy()
+            spawn_daemon(["AutoThemeScheduler.exe", "--cli", "run"])
+            self.assertEqual(env["PYINSTALLER_RESET_ENVIRONMENT"], "0")
+
+        env = popen.call_args.kwargs["env"]
+        self.assertEqual(env["PYINSTALLER_RESET_ENVIRONMENT"], "1")
+
+    def test_source_daemon_inherits_the_environment(self):
+        with mock.patch("auto_theme_scheduler.startup.subprocess.Popen") as popen:
+            spawn_daemon(["pythonw.exe", "auto_theme_startup.py", "run"])
+
+        self.assertIsNone(popen.call_args.kwargs["env"])
 
     def test_generated_launcher_imports_package_from_given_root(self):
         with tempfile.TemporaryDirectory() as tmp:

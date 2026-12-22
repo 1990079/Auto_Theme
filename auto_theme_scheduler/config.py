@@ -10,18 +10,33 @@ from typing import Any, Literal
 from .errors import ConfigError
 
 LocationMode = Literal["auto", "manual"]
+BackgroundMode = Literal["light", "dark"]
 
 DEFAULT_CHECK_INTERVAL_SECONDS = 30
 MIN_CHECK_INTERVAL_SECONDS = 5
 MAX_CHECK_INTERVAL_SECONDS = 3600
 MAX_LOCATION_LABEL_LENGTH = 80
+MAX_BACKGROUND_PATH_LENGTH = 1024
+SUPPORTED_BACKGROUND_EXTENSIONS = frozenset({".bmp", ".jpg", ".jpeg", ".png"})
 CONFIG_FILENAME = "config.json"
 APP_DIR_NAME = "AutoThemeScheduler"
 ALLOWED_FIELDS = frozenset(
-    {"location", "check_interval_seconds", "location_revision"}
+    {"location", "check_interval_seconds", "location_revision", "backgrounds"}
 )
 LOCATION_FIELDS = frozenset({"mode", "label", "latitude", "longitude"})
+BACKGROUND_FIELDS = frozenset({"light", "dark"})
 LEGACY_FIELDS = frozenset({"light_start", "dark_start"})
+
+
+@dataclass(frozen=True, slots=True)
+class BackgroundConfig:
+    """Optional desktop background image for each theme mode."""
+
+    light: str = ""
+    dark: str = ""
+
+    def for_mode(self, mode: BackgroundMode) -> str:
+        return self.light if mode == "light" else self.dark
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +52,7 @@ class ScheduleConfig:
     location: LocationConfig = field(default_factory=LocationConfig)
     check_interval_seconds: int = DEFAULT_CHECK_INTERVAL_SECONDS
     location_revision: int = 0
+    backgrounds: BackgroundConfig = field(default_factory=BackgroundConfig)
 
 
 def validate_location(location: LocationConfig) -> None:
@@ -124,6 +140,57 @@ def parse_location(value: object) -> LocationConfig:
     )
 
 
+def _clean_background_path(value: object, field_name: str) -> str:
+    if not isinstance(value, str):
+        raise ConfigError(f"{field_name} must be a string")
+    cleaned = value.strip()
+    if len(cleaned) > MAX_BACKGROUND_PATH_LENGTH:
+        raise ConfigError(
+            f"{field_name} must be at most {MAX_BACKGROUND_PATH_LENGTH} characters"
+        )
+    return cleaned
+
+
+def _validate_background_path_format(path: str, field_name: str) -> None:
+    if not path:
+        return
+    if not Path(path).is_absolute():
+        raise ConfigError(f"{field_name} must be an absolute path")
+    if Path(path).suffix.lower() not in SUPPORTED_BACKGROUND_EXTENSIONS:
+        raise ConfigError(
+            f"{field_name} must be a .bmp, .jpg, .jpeg, or .png image"
+        )
+
+
+def validate_backgrounds(backgrounds: BackgroundConfig) -> None:
+    if not isinstance(backgrounds, BackgroundConfig):
+        raise ConfigError("backgrounds must be a BackgroundConfig")
+    for mode in ("light", "dark"):
+        field_name = f"backgrounds.{mode}"
+        path = _clean_background_path(getattr(backgrounds, mode), field_name)
+        _validate_background_path_format(path, field_name)
+
+
+def parse_backgrounds(value: object) -> BackgroundConfig:
+    if not isinstance(value, dict):
+        raise ConfigError("backgrounds must be a JSON object")
+    unknown = sorted(set(value) - BACKGROUND_FIELDS)
+    if unknown:
+        joined = ", ".join(repr(name) for name in unknown)
+        raise ConfigError(f"unknown background field(s): {joined}")
+
+    paths: dict[str, str] = {}
+    for mode in ("light", "dark"):
+        field_name = f"backgrounds.{mode}"
+        if mode not in value:
+            paths[mode] = ""
+            continue
+        path = _clean_background_path(value[mode], field_name)
+        _validate_background_path_format(path, field_name)
+        paths[mode] = path
+    return BackgroundConfig(light=paths["light"], dark=paths["dark"])
+
+
 def parse_config(data: object) -> ScheduleConfig:
     if not isinstance(data, dict):
         raise ConfigError("config root must be a JSON object")
@@ -151,11 +218,17 @@ def parse_config(data: object) -> ScheduleConfig:
     validate_check_interval(check_interval)
     location_revision = data.get("location_revision", defaults.location_revision)
     validate_location_revision(location_revision)
+    backgrounds = (
+        parse_backgrounds(data["backgrounds"])
+        if "backgrounds" in data
+        else defaults.backgrounds
+    )
 
     return ScheduleConfig(
         location=location,
         check_interval_seconds=check_interval,
         location_revision=location_revision,
+        backgrounds=backgrounds,
     )
 
 
@@ -200,12 +273,20 @@ def save_config(path: str | os.PathLike[str], config: ScheduleConfig) -> None:
     validate_location(config.location)
     validate_check_interval(config.check_interval_seconds)
     validate_location_revision(config.location_revision)
+    validate_backgrounds(config.backgrounds)
     target = Path(path)
     payload = {
         "location": _location_payload(config.location),
         "check_interval_seconds": config.check_interval_seconds,
         "location_revision": config.location_revision,
     }
+    light_background = config.backgrounds.light.strip()
+    dark_background = config.backgrounds.dark.strip()
+    if light_background or dark_background:
+        payload["backgrounds"] = {
+            "light": light_background,
+            "dark": dark_background,
+        }
     text = json.dumps(payload, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
     temp_path = target.with_name(f".{target.name}.{os.getpid()}.tmp")
     try:

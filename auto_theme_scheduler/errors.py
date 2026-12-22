@@ -14,6 +14,10 @@ class ThemeApplyError(AutoThemeError):
     """Windows rejected a theme registry update or it did not take effect."""
 
 
+class WallpaperError(AutoThemeError):
+    """The desktop background image is invalid or Windows rejected it."""
+
+
 class LocationError(AutoThemeError):
     """The configured or detected location could not be resolved."""
 

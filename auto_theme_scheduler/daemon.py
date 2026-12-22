@@ -18,6 +18,7 @@ from .schedule import (
     describe_solar_schedule,
 )
 from .solar import SolarTimes, local_now
+from .wallpaper import WindowsWallpaper, apply_wallpaper
 from .windows import RegistryThemeStore, StopEvent, apply_theme
 
 logger = logging.getLogger(__name__)
@@ -96,6 +97,7 @@ def run_daemon(
     broadcast: Broadcast | None = None,
     resolver: LocationResolver = resolve_location,
     initial_schedule: SolarSchedule | None = None,
+    wallpaper: WindowsWallpaper | None = None,
 ) -> int:
     log = logger or logging.getLogger(__name__)
     path = config_path
@@ -120,6 +122,7 @@ def run_daemon(
 
     log.info("scheduler started; %s; config=%s", describe_solar_schedule(schedule), path)
     last_reload_error: str | None = None
+    desktop = wallpaper or WindowsWallpaper()
 
     while True:
         now = now_fn()
@@ -176,6 +179,19 @@ def run_daemon(
                     result.mode,
                     "ok" if result.broadcast_ok else "failed",
                 )
+            try:
+                background_result = apply_wallpaper(
+                    desktop, result.mode, config.backgrounds
+                )
+            except AutoThemeError as exc:
+                log.error("desktop background update failed: %s", exc)
+            else:
+                if background_result is not None and background_result.changed:
+                    log.info(
+                        "desktop background set to %s for %s",
+                        background_result.path,
+                        background_result.mode,
+                    )
 
         if stop.wait(
             _wait_seconds(now, schedule.times, config.check_interval_seconds)

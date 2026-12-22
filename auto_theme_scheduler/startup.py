@@ -15,6 +15,8 @@ LAUNCHER_FILENAME = "auto_theme_startup.py"
 
 
 def pythonw_executable() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable)
     executable = Path(sys.executable)
     candidate = executable.with_name("pythonw.exe")
     return candidate if candidate.exists() else executable
@@ -25,6 +27,8 @@ def daemon_command(
     launcher: str | os.PathLike[str],
     config: str | os.PathLike[str],
 ) -> list[str]:
+    if getattr(sys, "frozen", False):
+        return [str(sys.executable), "--cli", "--config", str(config), "run"]
     return [
         str(pythonw),
         str(launcher),
@@ -66,6 +70,15 @@ def write_startup_launcher(launcher_path: str | os.PathLike[str], package_root: 
 
 
 def spawn_daemon(parts: list[str]) -> subprocess.Popen:
+    env = None
+    if getattr(sys, "frozen", False):
+        # PyInstaller 6.12+ treats a self-spawned executable as a worker that
+        # shares the parent's _MEI directory.  The daemon outlives the short
+        # `start` command, so let the bootloader unpack an independent copy;
+        # otherwise the parent blocks on a warning dialog when it tries to
+        # remove the still-in-use directory.
+        env = os.environ.copy()
+        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     try:
         return subprocess.Popen(
             parts,
@@ -74,6 +87,7 @@ def spawn_daemon(parts: list[str]) -> subprocess.Popen:
             stderr=subprocess.DEVNULL,
             close_fds=True,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            env=env,
         )
     except OSError as exc:
         raise DaemonControlError(f"cannot start scheduler process: {exc}") from exc

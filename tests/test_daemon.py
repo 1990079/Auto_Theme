@@ -1,3 +1,4 @@
+import io
 import logging
 import tempfile
 import unittest
@@ -5,12 +6,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from auto_theme_scheduler.config import (
+    BackgroundConfig,
     LocationConfig,
     ScheduleConfig,
     save_config,
 )
 from auto_theme_scheduler.daemon import run_daemon
-from auto_theme_scheduler.errors import LocationError, ThemeApplyError
+from auto_theme_scheduler.errors import LocationError, ThemeApplyError, WallpaperError
 from auto_theme_scheduler.locations import ResolvedLocation
 from auto_theme_scheduler.windows import ThemeSnapshot
 
@@ -113,7 +115,16 @@ class RunDaemonTests(unittest.TestCase):
             ),
         )
 
-    def run_daemon(self, path, store, stop, resolver, now=NOW, broadcast=lambda: True):
+    def run_daemon(
+        self,
+        path,
+        store,
+        stop,
+        resolver,
+        now=NOW,
+        broadcast=lambda: True,
+        wallpaper=None,
+    ):
         return run_daemon(
             path,
             store=store,
@@ -122,6 +133,7 @@ class RunDaemonTests(unittest.TestCase):
             now_fn=lambda: now,
             broadcast=broadcast,
             resolver=resolver,
+            wallpaper=wallpaper,
         )
 
     def test_resolves_location_once_and_applies_dark_mode_at_night(self):
@@ -330,6 +342,150 @@ class RunDaemonTests(unittest.TestCase):
 
         self.assertEqual(store.writes, ["light"])
         self.assertEqual(stop.waits, [1.0])
+
+
+class FakeWallpaper:
+    def __init__(self, *, failing=False, current="C:\\Windows\\old-wallpaper.png"):
+        self.current_path = current
+        self.failing = failing
+        self.set_paths = []
+
+    def current(self):
+        return self.current_path
+
+    def set(self, path):
+        if self.failing:
+            raise WallpaperError("wallpaper access denied")
+        self.set_paths.append(path)
+        self.current_path = path
+
+
+class RunDaemonWallpaperTests(unittest.TestCase):
+    def save(self, path, backgrounds, *, check_interval_seconds=30):
+        save_config(
+            path,
+            ScheduleConfig(
+                location=BEIJING,
+                check_interval_seconds=check_interval_seconds,
+                backgrounds=backgrounds,
+            ),
+        )
+
+    def run_with_wallpaper(self, path, store, stop, wallpaper, now=NOW):
+        return run_daemon(
+            path,
+            store=store,
+            stop=stop,
+            logger=quiet_logger(),
+            now_fn=lambda: now,
+            broadcast=lambda: True,
+            resolver=FakeResolver(),
+            wallpaper=wallpaper,
+        )
+
+    def test_applies_the_dark_background_at_night(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            light = root / "light.png"
+            dark = root / "dark.png"
+            light.touch()
+            dark.touch()
+            path = root / "config.json"
+            self.save(path, BackgroundConfig(light=str(light), dark=str(dark)))
+            wallpaper = FakeWallpaper()
+
+            code = self.run_with_wallpaper(
+                path, FakeStore(), ScriptedStop(), wallpaper
+            )
+
+        self.assertEqual(code, 0)
+        self.assertEqual(wallpaper.set_paths, [str(dark.resolve())])
+        self.assertEqual(wallpaper.current(), str(dark.resolve()))
+
+    def test_applies_the_light_background_during_the_day(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            light = root / "light.png"
+            dark = root / "dark.png"
+            light.touch()
+            dark.touch()
+            path = root / "config.json"
+            self.save(path, BackgroundConfig(light=str(light), dark=str(dark)))
+            wallpaper = FakeWallpaper()
+            midday = NOW.replace(hour=12, minute=0)
+
+            self.run_with_wallpaper(
+                path, FakeStore(), ScriptedStop(), wallpaper, now=midday
+            )
+
+        self.assertEqual(wallpaper.set_paths, [str(light.resolve())])
+        self.assertEqual(wallpaper.current(), str(light.resolve()))
+
+    def test_background_change_is_applied_without_recalculating_location(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            light = root / "light.png"
+            dark = root / "dark.png"
+            light.touch()
+            dark.touch()
+            path = root / "config.json"
+            self.save(path, BackgroundConfig())
+            store = FakeStore()
+            resolver = FakeResolver()
+            wallpaper = FakeWallpaper()
+
+            def publish_dark_background():
+                self.save(
+                    path,
+                    BackgroundConfig(light=str(light), dark=str(dark)),
+                )
+
+            code = run_daemon(
+                path,
+                store=store,
+                stop=ScriptedStop(waits_until_stop=2, on_wait=publish_dark_background),
+                logger=quiet_logger(),
+                now_fn=lambda: NOW,
+                broadcast=lambda: True,
+                resolver=resolver,
+                wallpaper=wallpaper,
+            )
+
+        self.assertEqual(code, 0)
+        self.assertEqual(len(resolver.calls), 1)
+        self.assertEqual(store.writes, ["dark"])
+        self.assertEqual(wallpaper.set_paths, [str(dark.resolve())])
+
+    def test_wallpaper_failure_is_logged_and_does_not_stop_scheduling(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dark = root / "dark.png"
+            dark.touch()
+            path = root / "config.json"
+            self.save(path, BackgroundConfig(dark=str(dark)))
+            store = FakeStore()
+            stop = ScriptedStop(waits_until_stop=2)
+            wallpaper = FakeWallpaper(failing=True)
+            log_output = io.StringIO()
+            logger = quiet_logger()
+            logger.addHandler(logging.StreamHandler(log_output))
+
+            code = run_daemon(
+                path,
+                store=store,
+                stop=stop,
+                logger=logger,
+                now_fn=lambda: NOW,
+                broadcast=lambda: True,
+                resolver=FakeResolver(),
+                wallpaper=wallpaper,
+            )
+
+        self.assertEqual(code, 0)
+        self.assertEqual(store.writes, ["dark"])
+        self.assertEqual(stop.waits, [30.0, 30.0])
+        self.assertEqual(wallpaper.set_paths, [])
+        self.assertIn("wallpaper access denied", log_output.getvalue())
 
 
 if __name__ == "__main__":

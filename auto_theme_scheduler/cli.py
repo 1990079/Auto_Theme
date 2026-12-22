@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time as time_module
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from subprocess import Popen
@@ -45,6 +46,7 @@ from .startup import (
     write_startup_command,
     write_startup_launcher,
 )
+from .wallpaper import WindowsWallpaper, apply_wallpaper
 from .windows import (
     RegistryThemeStore,
     SingleInstance,
@@ -91,6 +93,30 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("install", help="install per-user autostart and start the scheduler")
     commands.add_parser("uninstall", help="remove autostart and stop the scheduler")
     commands.add_parser("stop", help="stop the running scheduler")
+    commands.add_parser(
+        "start",
+        help=(
+            "start the scheduler without changing autostart; refresh an "
+            "existing startup entry to use this program"
+        ),
+    )
+
+    autostart_parser = commands.add_parser(
+        "autostart",
+        help="enable or disable startup at Windows login without starting or stopping the scheduler",
+    )
+    autostart_commands = autostart_parser.add_subparsers(
+        dest="autostart_command",
+        required=True,
+    )
+    autostart_commands.add_parser(
+        "enable",
+        help="register this program to start at login; takes effect at the next sign-in",
+    )
+    autostart_commands.add_parser(
+        "disable",
+        help="remove the login startup entry; the running scheduler is left alone",
+    )
 
     location_parser = commands.add_parser(
         "location",
@@ -158,6 +184,10 @@ def _status(config_path: Path, config: ScheduleConfig, now: datetime) -> int:
         print(f"next switch: {next_at:%Y-%m-%d %H:%M:%S} ({next_mode})")
     print(f"startup: {startup_text}")
     print(f"daemon: {'running' if is_daemon_running() else 'not running'}")
+    for mode in ("light", "dark"):
+        background = config.backgrounds.for_mode(mode)
+        if background:
+            print(f"{mode} background: {background}")
     print(f"log file: {log_path_for_config(config_path)}")
     return 0
 
@@ -178,6 +208,9 @@ def _apply(config: ScheduleConfig, now: datetime, *, dry_run: bool) -> int:
             print(f"theme already matches {due} (no change)")
         else:
             print(f"theme would change: {snapshot.mode} -> {due} (registry not modified)")
+        background = config.backgrounds.for_mode(due)
+        if background:
+            print(f"background: would use {background} (not modified)")
         return 0
 
     result = apply_theme(store, due)
@@ -191,6 +224,15 @@ def _apply(config: ScheduleConfig, now: datetime, *, dry_run: bool) -> int:
             "settings broadcast; some apps may need a restart",
             file=sys.stderr,
         )
+    background_result = apply_wallpaper(
+        WindowsWallpaper(), due, config.backgrounds
+    )
+    if background_result is None:
+        print("background: not configured (no change)")
+    elif background_result.changed:
+        print(f"background changed: {background_result.path}")
+    else:
+        print(f"background already set to {background_result.path} (no change)")
     return 0
 
 
@@ -251,6 +293,7 @@ def _wait_until_running(
 def _install(config_path: Path) -> int:
     load_config(config_path)
     launcher_path = config_path.parent / LAUNCHER_FILENAME
+    frozen = bool(getattr(sys, "frozen", False))
     startup_written = False
     launcher_written = False
 
@@ -258,9 +301,10 @@ def _install(config_path: Path) -> int:
         print("stopped existing scheduler")
 
     try:
-        write_startup_launcher(launcher_path, PACKAGE_ROOT)
-        launcher_written = True
         pythonw = pythonw_executable()
+        if not frozen:
+            write_startup_launcher(launcher_path, PACKAGE_ROOT)
+            launcher_written = True
         write_startup_command(
             build_startup_command(pythonw, launcher_path, config_path)
         )
@@ -277,7 +321,7 @@ def _install(config_path: Path) -> int:
                 remove_startup_command()
             except AutoThemeError:
                 pass
-        if launcher_written:
+        if launcher_written and not frozen:
             try:
                 launcher_path.unlink(missing_ok=True)
             except OSError:
@@ -294,21 +338,105 @@ def _install(config_path: Path) -> int:
     return 0
 
 
+def _remove_launcher(launcher_path: Path) -> bool:
+    try:
+        launcher_path.unlink()
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise StartupError(
+            f"cannot remove startup launcher at {launcher_path}: {exc}"
+        ) from exc
+    return True
+
+
+def _autostart_enable(config_path: Path) -> int:
+    load_config(config_path)
+    launcher_path = config_path.parent / LAUNCHER_FILENAME
+    launcher_preexisted = launcher_path.exists()
+    frozen = bool(getattr(sys, "frozen", False))
+    launcher_written = False
+    try:
+        pythonw = pythonw_executable()
+        if not frozen:
+            write_startup_launcher(launcher_path, PACKAGE_ROOT)
+            launcher_written = True
+        command = build_startup_command(pythonw, launcher_path, config_path)
+        write_startup_command(command)
+    except Exception:
+        # A failed first-time registration should not leave a stray launcher.
+        if launcher_written and not launcher_preexisted:
+            try:
+                launcher_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
+
+    print(f"startup: registered ({command})")
+    print("scheduler: unchanged")
+    return 0
+
+
+def _autostart_disable(config_path: Path) -> int:
+    removed_startup = remove_startup_command()
+    launcher_path = config_path.parent / LAUNCHER_FILENAME
+    removed_launcher = _remove_launcher(launcher_path)
+    print(
+        "startup: removed" if removed_startup else "startup: was not registered"
+    )
+    print(
+        "launcher: removed"
+        if removed_launcher
+        else "launcher: was not present"
+    )
+    print("scheduler: unchanged")
+    return 0
+
+
+def _start(config_path: Path) -> int:
+    load_config(config_path)
+    previous_startup = read_startup_command()
+    launcher_path = config_path.parent / LAUNCHER_FILENAME
+    frozen = bool(getattr(sys, "frozen", False))
+    pythonw = pythonw_executable()
+    if not frozen:
+        # The source daemon always runs through the generated launcher, even
+        # when the user has chosen not to register a login startup entry.
+        write_startup_launcher(launcher_path, PACKAGE_ROOT)
+
+    if stop_daemon():
+        print("stopped existing scheduler")
+    process = spawn_daemon(daemon_command(pythonw, launcher_path, config_path))
+    if not _wait_until_running(process=process):
+        raise StartupError(
+            "the scheduler process did not start; check "
+            f"{log_path_for_config(config_path)}"
+        )
+
+    command = build_startup_command(pythonw, launcher_path, config_path)
+    if previous_startup is None:
+        print("startup: unchanged (not registered)")
+    else:
+        try:
+            write_startup_command(command)
+        except Exception:
+            # Do not leave a scheduler running when its existing autostart
+            # registration could not be moved to this program.
+            stop_daemon()
+            raise
+        print(f"startup: refreshed ({command})")
+
+    print(f"scheduler: running (pid {process.pid})")
+    print(f"log file: {log_path_for_config(config_path)}")
+    return 0
+
+
 def _uninstall(config_path: Path) -> int:
     removed_startup = remove_startup_command()
     stopped = stop_daemon()
 
     launcher_path = config_path.parent / LAUNCHER_FILENAME
-    removed_launcher = False
-    try:
-        launcher_path.unlink()
-        removed_launcher = True
-    except FileNotFoundError:
-        pass
-    except OSError as exc:
-        raise StartupError(
-            f"cannot remove startup launcher at {launcher_path}: {exc}"
-        ) from exc
+    removed_launcher = _remove_launcher(launcher_path)
 
     print(
         "startup: removed" if removed_startup else "startup: was not registered"
@@ -360,9 +488,9 @@ def _location_set(
         latitude=latitude,
         longitude=longitude,
     )
-    new_config = ScheduleConfig(
+    new_config = replace(
+        config,
         location=new_location,
-        check_interval_seconds=config.check_interval_seconds,
         location_revision=config.location_revision + 1,
     )
     schedule = build_solar_schedule(new_location, now)
@@ -377,9 +505,9 @@ def _location_auto(
     now: datetime,
 ) -> int:
     new_location = LocationConfig(mode="auto")
-    new_config = ScheduleConfig(
+    new_config = replace(
+        config,
         location=new_location,
-        check_interval_seconds=config.check_interval_seconds,
         location_revision=config.location_revision + 1,
     )
     schedule = build_solar_schedule(new_location, now)
@@ -454,6 +582,16 @@ def main(
             return _uninstall(config_path)
         if args.command == "stop":
             return _stop()
+        if args.command == "start":
+            return _start(config_path)
+        if args.command == "autostart":
+            if args.autostart_command == "enable":
+                return _autostart_enable(config_path)
+            if args.autostart_command == "disable":
+                return _autostart_disable(config_path)
+            raise AssertionError(
+                f"unhandled autostart command: {args.autostart_command}"
+            )
     except AutoThemeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
